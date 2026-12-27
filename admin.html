@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>অ্যাডমিন প্যানেল - Union Adarsha School</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 900px; margin: 24px auto; padding: 0 16px; background: #f8fafc; color: #0f172a; }
+    .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 20px; margin-bottom: 20px; }
+    input, textarea, select, button { width: 100%; padding: 10px; margin: 6px 0 12px; border: 1px solid #cbd5e1; border-radius: 6px; box-sizing: border-box; }
+    button { background: #0f172a; color: #fff; font-weight: 600; cursor: pointer; }
+    button.secondary { background: #475569; }
+    .hidden { display: none; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; }
+    .row > button { flex: 1; min-width: 140px; }
+    .item { border-bottom: 1px solid #e2e8f0; padding: 10px 0; display: flex; justify-content: space-between; gap: 12px; }
+    .status { font-size: 14px; color: #0369a1; min-height: 20px; }
+  </style>
+</head>
+<body>
+  <div id="loginCard" class="card">
+    <h2>অ্যাডমিন লগইন</h2>
+    <input id="email" type="email" value="anikcb342@gmail.com" placeholder="ইমেইল" />
+    <input id="password" type="password" placeholder="পাসওয়ার্ড" />
+    <button id="loginBtn">লগইন করুন</button>
+    <div id="loginStatus" class="status"></div>
+  </div>
+
+  <div id="panel" class="hidden">
+    <div class="card">
+      <div class="row">
+        <h2 style="margin:0; flex:2;">Union Adarsha School — অ্যাডমিন প্যানেল</h2>
+        <button id="logoutBtn" class="secondary" style="flex:0 0 140px;">লগআউট</button>
+      </div>
+      <div id="panelStatus" class="status"></div>
+    </div>
+
+    <div class="card">
+      <h3>নতুন তথ্য যোগ করুন</h3>
+      <select id="collectionName">
+        <option value="notices">নোটিশ (notices)</option>
+        <option value="results">রেজাল্ট (results)</option>
+        <option value="teachers">শিক্ষক তালিকা (teachers)</option>
+        <option value="gallery">গ্যালারি (gallery)</option>
+      </select>
+      <input id="title" type="text" placeholder="শিরোনাম / নাম / রোল" />
+      <textarea id="details" rows="3" placeholder="বিস্তারিত বা ইমেজ লিংক"></textarea>
+      <button id="addBtn">সেভ করুন</button>
+    </div>
+
+    <div class="card">
+      <h3>সংরক্ষিত তালিকা</h3>
+      <select id="viewCollection">
+        <option value="notices">নোটিশ (notices)</option>
+        <option value="results">রেজাল্ট (results)</option>
+        <option value="teachers">শিক্ষক তালিকা (teachers)</option>
+        <option value="gallery">গ্যালারি (gallery)</option>
+      </select>
+      <div id="listContainer"></div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, collection, addDoc, getDocs, deleteDoc, doc, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyBsBndZ5Ad8gFodeBzXXA8gUukL1aXM3zU",
+      authDomain: "union-adarsha-school.firebaseapp.com",
+      projectId: "union-adarsha-school",
+      storageBucket: "union-adarsha-school.firebasestorage.app",
+      messagingSenderId: "847513170217",
+      appId: "1:847513170217:web:f212d3f9f697f4eaebc738"
+    };
+
+    const ADMIN_EMAIL = "anikcb342@gmail.com";
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+
+    const loginCard = document.getElementById("loginCard");
+    const panel = document.getElementById("panel");
+    const loginStatus = document.getElementById("loginStatus");
+    const panelStatus = document.getElementById("panelStatus");
+    const listContainer = document.getElementById("listContainer");
+    const viewCollection = document.getElementById("viewCollection");
+
+    document.getElementById("loginBtn").addEventListener("click", async () => {
+      loginStatus.textContent = "লগইন হচ্ছে...";
+      try {
+        const cred = await signInWithEmailAndPassword(
+          auth,
+          document.getElementById("email").value.trim(),
+          document.getElementById("password").value
+        );
+        if (cred.user.email !== ADMIN_EMAIL) {
+          await signOut(auth);
+          loginStatus.textContent = "এই ইমেইলের অ্যাডমিন অনুমতি নেই।";
+        }
+      } catch (err) {
+        loginStatus.textContent = err.message;
+      }
+    });
+
+    document.getElementById("logoutBtn").addEventListener("click", () => signOut(auth));
+
+    onAuthStateChanged(auth, async (user) => {
+      if (user && user.email === ADMIN_EMAIL) {
+        loginCard.classList.add("hidden");
+        panel.classList.remove("hidden");
+        await loadItems();
+      } else {
+        panel.classList.add("hidden");
+        loginCard.classList.remove("hidden");
+      }
+    });
+
+    document.getElementById("addBtn").addEventListener("click", async () => {
+      const col = document.getElementById("collectionName").value;
+      const title = document.getElementById("title").value.trim();
+      const details = document.getElementById("details").value.trim();
+      if (!title) {
+        panelStatus.textContent = "শিরোনাম লিখুন।";
+        return;
+      }
+      panelStatus.textContent = "সেভ হচ্ছে...";
+      try {
+        await addDoc(collection(db, col), { title, details, createdAt: serverTimestamp() });
+        document.getElementById("title").value = "";
+        document.getElementById("details").value = "";
+        panelStatus.textContent = "সফলভাবে যুক্ত হয়েছে।";
+        viewCollection.value = col;
+        await loadItems();
+      } catch (err) {
+        panelStatus.textContent = err.message;
+      }
+    });
+
+    viewCollection.addEventListener("change", loadItems);
+
+    async function loadItems() {
+      const col = viewCollection.value;
+      listContainer.innerHTML = "লোড হচ্ছে...";
+      const snap = await getDocs(collection(db, col));
+      if (snap.empty) {
+        listContainer.innerHTML = "<p>কোনো তথ্য নেই।</p>";
+        return;
+      }
+      listContainer.innerHTML = "";
+      snap.forEach((d) => {
+        const data = d.data();
+        const div = document.createElement("div");
+        div.className = "item";
+        div.innerHTML = `<div><strong>${data.title || ""}</strong><div>${data.details || ""}</div></div>`;
+        const del = document.createElement("button");
+        del.textContent = "ডিলিট";
+        del.className = "secondary";
+        del.style.width = "90px";
+        del.onclick = async () => {
+          await deleteDoc(doc(db, col, d.id));
+          await loadItems();
+        };
+        div.appendChild(del);
+        listContainer.appendChild(div);
+      });
+    }
+  </script>
+</body>
+</html>
